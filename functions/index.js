@@ -84,6 +84,7 @@ app.use((err, req, res, next) => {
 exports.api = onRequest(
   {
     cors: true,
+    minInstances: 1, // Keep at least 1 instance always active (Zero cold starts at 6:00 AM)
     maxInstances: 10,
     region: "us-central1",
     invoker: "public"

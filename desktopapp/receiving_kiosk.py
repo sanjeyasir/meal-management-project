@@ -99,9 +99,16 @@ class ReceivingKioskApp(ctk.CTk):
         self.countdown_remaining = 30
         self.countdown_active = False
 
-        # Stats
+        # Stats (Orders vs Received)
         self.today_total_orders = 0
+        self.today_total_received = 0
         self.today_dispensed_count = 0
+        self.today_bf_orders = 0
+        self.today_bf_received = 0
+        self.today_lunch_orders = 0
+        self.today_lunch_received = 0
+        self.today_dinner_orders = 0
+        self.today_dinner_received = 0
 
         # Local Host IP Addresses
         self.local_ips = get_local_ip_addresses()
@@ -205,18 +212,45 @@ class ReceivingKioskApp(ctk.CTk):
         def on_stats_done(ok, res):
             if ok and res.get("success"):
                 s = res.get("summary", {})
-                self.today_total_orders = s.get("totalOrders", 0)
-                self.today_dispensed_count = s.get("dispensedCount", 0)
+                orders = res.get("data", [])
+
+                # 1. Total orders & total received
+                self.today_total_orders = int(s.get("totalOrders", len(orders)))
+                self.today_total_received = int(s.get("dispensedCount", sum(1 for o in orders if o.get("received") or o.get("status") == "Received")))
+                self.today_dispensed_count = self.today_total_received
+
+                # 2. Breakfast orders & received
+                self.today_bf_orders = int(s.get("breakfast", sum(1 for o in orders if str(o.get("meal_type", "")).capitalize() == "Breakfast")))
+                self.today_bf_received = int(s.get("breakfastReceived", sum(1 for o in orders if str(o.get("meal_type", "")).capitalize() == "Breakfast" and (o.get("received") or o.get("status") == "Received"))))
+
+                # 3. Lunch orders & received
+                self.today_lunch_orders = int(s.get("lunch", sum(1 for o in orders if str(o.get("meal_type", "")).capitalize() == "Lunch")))
+                self.today_lunch_received = int(s.get("lunchReceived", sum(1 for o in orders if str(o.get("meal_type", "")).capitalize() == "Lunch" and (o.get("received") or o.get("status") == "Received"))))
+
+                # 4. Dinner orders & received
+                self.today_dinner_orders = int(s.get("dinner", sum(1 for o in orders if str(o.get("meal_type", "")).capitalize() == "Dinner")))
+                self.today_dinner_received = int(s.get("dinnerReceived", sum(1 for o in orders if str(o.get("meal_type", "")).capitalize() == "Dinner" and (o.get("received") or o.get("status") == "Received"))))
+
                 self.after(0, self._update_stats_ui)
 
         self.api.get_today_summary_async(callback=on_stats_done)
         self.after(30000, self._refresh_today_stats)
 
     def _update_stats_ui(self):
+        # Update 4-pill summary grid labels
+        if hasattr(self, "lbl_stat_total") and self.lbl_stat_total.winfo_exists():
+            self.lbl_stat_total.configure(text=f"{self.today_total_received} Received | {self.today_total_orders} Orders")
+        if hasattr(self, "lbl_stat_bf") and self.lbl_stat_bf.winfo_exists():
+            self.lbl_stat_bf.configure(text=f"{self.today_bf_received} Received | {self.today_bf_orders} Orders")
+        if hasattr(self, "lbl_stat_lunch") and self.lbl_stat_lunch.winfo_exists():
+            self.lbl_stat_lunch.configure(text=f"{self.today_lunch_received} Received | {self.today_lunch_orders} Orders")
+        if hasattr(self, "lbl_stat_dinner") and self.lbl_stat_dinner.winfo_exists():
+            self.lbl_stat_dinner.configure(text=f"{self.today_dinner_received} Received | {self.today_dinner_orders} Orders")
+
+        # Legacy label fallback if present
         if hasattr(self, "stats_label") and self.stats_label.winfo_exists():
-            remaining = max(0, self.today_total_orders - self.today_dispensed_count)
             self.stats_label.configure(
-                text=f"📊 Total Orders: {self.today_total_orders}  |  Dispensed: {self.today_dispensed_count} (ලබාදුන් | விநியோகம்)  |  Pending: {remaining} (ඉතිරි)"
+                text=f"📊 Total Orders: {self.today_total_orders}  |  Dispensed: {self.today_total_received}"
             )
 
     # -------------------------------------------------------------
@@ -368,17 +402,94 @@ class ReceivingKioskApp(ctk.CTk):
             wraplength=560,
         ).pack()
 
-        # Stats bar banner
-        self.stats_bar_container = ctk.CTkFrame(standby_card, fg_color="#0f172a", corner_radius=8)
-        self.stats_bar_container.pack(fill="x", padx=20, pady=(0, 4), ipady=2)
-
-        self.stats_label = ctk.CTkLabel(
-            self.stats_bar_container,
-            text=f"📊 Total Orders: {self.today_total_orders}  |  Dispensed: {self.today_dispensed_count} (ලබාදුන් | விநியோகம்)",
-            font=(FONT_FAMILY, 11, "bold"),
-            text_color="#38bdf8",
+        # =========================================================
+        # TODAY'S MEAL DISPENSING PROGRESS SECTION (4 Metrics Grid)
+        # 1. Total Received | Total Orders
+        # 2. Breakfast Received | Breakfast Orders
+        # 3. Lunch Received | Lunch Orders
+        # 4. Dinner Received | Dinner Orders
+        # =========================================================
+        self.stats_bar_container = ctk.CTkFrame(
+            standby_card,
+            fg_color="#0b1329",
+            corner_radius=10,
+            border_width=1,
+            border_color="#1e293b",
         )
-        self.stats_label.pack(anchor="center")
+        self.stats_bar_container.pack(fill="x", padx=18, pady=(1, 5), ipady=2)
+
+        # 4-Column Grid for the metrics
+        stats_grid = ctk.CTkFrame(self.stats_bar_container, fg_color="transparent")
+        stats_grid.pack(fill="x", padx=4, pady=2)
+        stats_grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="stat_cell")
+
+        # 1. TOTAL ORDERS & RECEIVED
+        card_total = ctk.CTkFrame(stats_grid, fg_color="#111c38", corner_radius=7, border_width=1, border_color="#0284c7")
+        card_total.grid(row=0, column=0, padx=2, pady=1, sticky="nsew")
+        ctk.CTkLabel(
+            card_total,
+            text="📊 TOTAL MEALS",
+            font=(FONT_FAMILY, 10, "bold"),
+            text_color="#38bdf8",
+        ).pack(pady=(3, 0))
+        self.lbl_stat_total = ctk.CTkLabel(
+            card_total,
+            text=f"{self.today_total_received} Received | {self.today_total_orders} Orders",
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color="#FFFFFF",
+        )
+        self.lbl_stat_total.pack(pady=(0, 3))
+
+        # 2. BREAKFAST RECEIVED & ORDERS
+        card_bf = ctk.CTkFrame(stats_grid, fg_color="#111c38", corner_radius=7, border_width=1, border_color="#d97706")
+        card_bf.grid(row=0, column=1, padx=2, pady=1, sticky="nsew")
+        ctk.CTkLabel(
+            card_bf,
+            text="☕ BREAKFAST",
+            font=(FONT_FAMILY, 10, "bold"),
+            text_color="#fbbf24",
+        ).pack(pady=(3, 0))
+        self.lbl_stat_bf = ctk.CTkLabel(
+            card_bf,
+            text=f"{self.today_bf_received} Received | {self.today_bf_orders} Orders",
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color="#FFFFFF",
+        )
+        self.lbl_stat_bf.pack(pady=(0, 3))
+
+        # 3. LUNCH RECEIVED & ORDERS
+        card_lunch = ctk.CTkFrame(stats_grid, fg_color="#111c38", corner_radius=7, border_width=1, border_color="#059669")
+        card_lunch.grid(row=0, column=2, padx=2, pady=1, sticky="nsew")
+        ctk.CTkLabel(
+            card_lunch,
+            text="🍲 LUNCH",
+            font=(FONT_FAMILY, 10, "bold"),
+            text_color="#34d399",
+        ).pack(pady=(3, 0))
+        self.lbl_stat_lunch = ctk.CTkLabel(
+            card_lunch,
+            text=f"{self.today_lunch_received} Received | {self.today_lunch_orders} Orders",
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color="#FFFFFF",
+        )
+        self.lbl_stat_lunch.pack(pady=(0, 3))
+
+        # 4. DINNER RECEIVED & ORDERS
+        card_dinner = ctk.CTkFrame(stats_grid, fg_color="#111c38", corner_radius=7, border_width=1, border_color="#4f46e5")
+        card_dinner.grid(row=0, column=3, padx=2, pady=1, sticky="nsew")
+        ctk.CTkLabel(
+            card_dinner,
+            text="🍽️ DINNER",
+            font=(FONT_FAMILY, 10, "bold"),
+            text_color="#a5b4fc",
+        ).pack(pady=(3, 0))
+        self.lbl_stat_dinner = ctk.CTkLabel(
+            card_dinner,
+            text=f"{self.today_dinner_received} Received | {self.today_dinner_orders} Orders",
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color="#FFFFFF",
+        )
+        self.lbl_stat_dinner.pack(pady=(0, 3))
 
         # =========================================================
         # ON-SCREEN TOUCH KEYPAD CONTAINER
@@ -1326,6 +1437,7 @@ class ReceivingKioskApp(ctk.CTk):
             if ok and res.get("dispensed"):
                 play_success_beep()
                 self._append_log(f"[{t_now}] 🍲 [MEAL DISPENSED] {emp_id} successfully collected {meal_type}")
+                self._refresh_today_stats()
                 self.after(0, lambda: self._show_dispense_success(res, meal_type))
             elif res.get("alreadyDispensed") or res.get("alreadyReceived"):
                 play_warning_beep()

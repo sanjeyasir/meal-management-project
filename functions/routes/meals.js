@@ -313,6 +313,9 @@ router.get("/today", async (req, res) => {
       breakfast: orders.filter(o => o.meal_type === "Breakfast").length,
       lunch: orders.filter(o => o.meal_type === "Lunch").length,
       dinner: orders.filter(o => o.meal_type === "Dinner").length,
+      breakfastReceived: orders.filter(o => o.meal_type === "Breakfast" && (o.received || o.status === "Received")).length,
+      lunchReceived: orders.filter(o => o.meal_type === "Lunch" && (o.received || o.status === "Received")).length,
+      dinnerReceived: orders.filter(o => o.meal_type === "Dinner" && (o.received || o.status === "Received")).length,
       dispensedCount: orders.filter(o => o.received || o.status === "Received").length,
       pendingCount: orders.filter(o => !o.received && o.status !== "Received").length
     };
